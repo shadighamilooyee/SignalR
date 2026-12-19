@@ -10,15 +10,21 @@
         #messages li { padding: .4rem .6rem; border-bottom: 1px solid #f0f0f0; }
         #messages b { color: #2563eb; }
         #messages time { color: #999; font-size: .8rem; margin-left: .3rem; }
-        form { display: flex; gap: .5rem; }
+        form { display: flex; gap: .5rem; margin-bottom: .5rem; }
         input { padding: .5rem; border: 1px solid #ccc; border-radius: 4px; }
         #text { flex: 1; }
+        #group { flex: 1; }
         #status { font-size: .85rem; color: #666; }
     </style>
 </head>
 <body>
     <h1>SignalR chat</h1>
     <div id="status">Connecting...</div>
+
+    <form id="group-form">
+        <input id="group" placeholder="Room name" value="general" required maxlength="50" />
+        <button type="submit">Join room</button>
+    </form>
 
     <ul id="messages"></ul>
 
@@ -32,6 +38,9 @@
     <script>
         const status = document.getElementById("status");
         const list = document.getElementById("messages");
+        const groupInput = document.getElementById("group");
+
+        let currentGroup = groupInput.value.trim();
 
         function addMessage(msg) {
             const li = document.createElement("li");
@@ -44,9 +53,30 @@
             list.scrollTop = list.scrollHeight;
         }
 
-        fetch("/api/messages")
-            .then(res => res.json())
-            .then(history => history.forEach(addMessage));
+        async function loadHistory(group) {
+            const res = await fetch(`/api/messages?group=${encodeURIComponent(group)}`);
+            if (!res.ok) return;
+
+            const history = await res.json();
+            list.innerHTML = "";
+            history.forEach(addMessage);
+        }
+
+        async function joinGroup(group) {
+            group = group.trim();
+            if (!group) return;
+
+            if (connection.state === signalR.HubConnectionState.Connected) {
+                if (currentGroup && currentGroup !== group) {
+                    await connection.invoke("LeaveGroup", currentGroup);
+                }
+                await connection.invoke("JoinGroup", group);
+            }
+
+            currentGroup = group;
+            await loadHistory(group);
+            status.textContent = `Connected — room "${group}"`;
+        }
 
         const connection = new signalR.HubConnectionBuilder()
             .withUrl("/chat")
@@ -56,12 +86,21 @@
         connection.on("ReceiveMessage", addMessage);
 
         connection.onreconnecting(() => status.textContent = "Reconnecting...");
-        connection.onreconnected(() => status.textContent = "Connected");
+        connection.onreconnected(async () => {
+            await connection.invoke("JoinGroup", currentGroup);
+            status.textContent = `Connected — room "${currentGroup}"`;
+        });
         connection.onclose(() => status.textContent = "Disconnected");
 
         connection.start()
-            .then(() => status.textContent = "Connected")
+            .then(() => joinGroup(currentGroup))
             .catch(err => status.textContent = "Connection failed: " + err);
+
+        document.getElementById("group-form").addEventListener("submit", (event) => {
+            event.preventDefault();
+            joinGroup(groupInput.value)
+                .catch(err => status.textContent = "Could not join room: " + err);
+        });
 
         document.getElementById("chat-form").addEventListener("submit", async (event) => {
             event.preventDefault();
@@ -72,7 +111,7 @@
             const res = await fetch("/api/messages", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ user, text })
+                body: JSON.stringify({ group: currentGroup, user, text })
             });
 
             if (!res.ok) {

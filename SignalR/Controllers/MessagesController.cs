@@ -16,16 +16,22 @@ public class MessagesController : ControllerBase
     }
 
     [HttpGet]
-    public ActionResult<IReadOnlyList<ChatMessage>> GetMessages()
+    public ActionResult<IReadOnlyList<ChatMessage>> GetMessages([FromQuery] string? group)
     {
-        return Ok(_chat.GetMessages());
+        if (string.IsNullOrWhiteSpace(group))
+        {
+            return ValidationProblem("A 'group' query parameter is required.");
+        }
+
+        return Ok(_chat.GetMessages(group.Trim()));
     }
 
     [HttpPost]
     public async Task<ActionResult<ChatMessage>> SendMessage(
         SendMessageRequest request, CancellationToken cancellationToken)
     {
-        var message = await _chat.SendMessageAsync(request.User, request.Text, cancellationToken);
+        var message = await _chat.SendMessageAsync(
+            request.Group, request.User, request.Text, cancellationToken);
         return StatusCode(StatusCodes.Status201Created, message);
     }
 }
