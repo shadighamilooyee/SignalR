@@ -1,0 +1,30 @@
+@SignalR_HostAddress = http://localhost:5228
+
+GET {{SignalR_HostAddress}}/api/messages
+Accept: application/json
+
+###
+
+POST {{SignalR_HostAddress}}/api/messages
+Content-Type: application/json
+
+{
+  "user": "Alice",
+  "text": "Hello from the REST API!"
+}
+
+###
+
+POST {{SignalR_HostAddress}}/api/messages
+Content-Type: application/json
+
+{
+  "user": "",
+  "text": ""
+}
+
+###
+
+POST {{SignalR_HostAddress}}/chat/negotiate?negotiateVersion=1
+
+###

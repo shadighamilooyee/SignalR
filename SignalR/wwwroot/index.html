@@ -1,0 +1,85 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>SignalR chat</title>
+    <style>
+        body { font-family: system-ui, sans-serif; max-width: 40rem; margin: 2rem auto; padding: 0 1rem; }
+        #messages { list-style: none; padding: 0; border: 1px solid #ddd; border-radius: 6px;
+                    height: 20rem; overflow-y: auto; margin: 1rem 0; }
+        #messages li { padding: .4rem .6rem; border-bottom: 1px solid #f0f0f0; }
+        #messages b { color: #2563eb; }
+        #messages time { color: #999; font-size: .8rem; margin-left: .3rem; }
+        form { display: flex; gap: .5rem; }
+        input { padding: .5rem; border: 1px solid #ccc; border-radius: 4px; }
+        #text { flex: 1; }
+        #status { font-size: .85rem; color: #666; }
+    </style>
+</head>
+<body>
+    <h1>SignalR chat</h1>
+    <div id="status">Connecting...</div>
+
+    <ul id="messages"></ul>
+
+    <form id="chat-form">
+        <input id="user" placeholder="Your name" value="Guest" required maxlength="30" />
+        <input id="text" placeholder="Say something..." autocomplete="off" required maxlength="500" />
+        <button type="submit">Send</button>
+    </form>
+
+    <script src="https://cdn.jsdelivr.net/npm/@microsoft/signalr@10.0.11/dist/browser/signalr.min.js"></script>
+    <script>
+        const status = document.getElementById("status");
+        const list = document.getElementById("messages");
+
+        function addMessage(msg) {
+            const li = document.createElement("li");
+            const name = document.createElement("b");
+            name.textContent = msg.user;
+            const time = document.createElement("time");
+            time.textContent = new Date(msg.sentAt).toLocaleTimeString();
+            li.append(name, ": " + msg.text, time);
+            list.append(li);
+            list.scrollTop = list.scrollHeight;
+        }
+
+        fetch("/api/messages")
+            .then(res => res.json())
+            .then(history => history.forEach(addMessage));
+
+        const connection = new signalR.HubConnectionBuilder()
+            .withUrl("/chat")
+            .withAutomaticReconnect()
+            .build();
+
+        connection.on("ReceiveMessage", addMessage);
+
+        connection.onreconnecting(() => status.textContent = "Reconnecting...");
+        connection.onreconnected(() => status.textContent = "Connected");
+        connection.onclose(() => status.textContent = "Disconnected");
+
+        connection.start()
+            .then(() => status.textContent = "Connected")
+            .catch(err => status.textContent = "Connection failed: " + err);
+
+        document.getElementById("chat-form").addEventListener("submit", async (event) => {
+            event.preventDefault();
+            const user = document.getElementById("user").value;
+            const text = document.getElementById("text").value;
+            document.getElementById("text").value = "";
+
+            const res = await fetch("/api/messages", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ user, text })
+            });
+
+            if (!res.ok) {
+                const problem = await res.json();
+                alert(problem.title || "Could not send message.");
+            }
+        });
+    </script>
+</body>
+</html>
